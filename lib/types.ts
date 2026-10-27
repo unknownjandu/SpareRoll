@@ -1,6 +1,6 @@
 export type CameraMode = "inpage" | "native"
 export type FeedMode = "delayed" | "immediate"
-export type StorageMode = "local" | "blob" | "ephemeral" | "unconfigured"
+export type StorageMode = "drive" | "unconfigured"
 export type ImageType = "image/jpeg" | "image/png" | "image/webp"
 
 export type PhotoMeta = {
@@ -15,6 +15,8 @@ export type PhotoMeta = {
   contentType: ImageType
   preview: string
   sample: boolean
+  driveFileId?: string
+  folderId?: string
 }
 
 export type EventState = {

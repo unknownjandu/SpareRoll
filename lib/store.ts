@@ -1,20 +1,18 @@
-import { dataDirectory, readPublicConfig, storageMode } from "@/lib/config"
-import { createBlobStore } from "@/lib/store-blob"
-import { createLocalStore, createUnavailableStore } from "@/lib/store-local"
+import { driveApiFromEnv, driveReady } from "@/lib/drive-auth"
+import { readPublicConfig } from "@/lib/config"
+import { createDriveStore, createUnavailableStore } from "@/lib/store-drive"
 import type { PhotoStore } from "@/lib/types"
 
 let singleton: PhotoStore | null = null
 let singletonKey = ""
 
 export function getStore(env: NodeJS.ProcessEnv = process.env): PhotoStore {
-  const storage = storageMode(env)
-  const directory = dataDirectory(env, storage)
-  const key = `${storage}:${directory}`
+  const ready = driveReady(env)
+  const key = ready ? `drive:${env.GOOGLE_DRIVE_FOLDER_ID || ""}` : "unconfigured"
   if (!singleton || singletonKey !== key) {
     singletonKey = key
-    if (storage === "blob") singleton = createBlobStore()
-    else if (storage === "unconfigured") singleton = createUnavailableStore()
-    else singleton = createLocalStore(directory)
+    const api = ready ? driveApiFromEnv(env) : null
+    singleton = api ? createDriveStore(api) : createUnavailableStore()
   }
   return singleton
 }
@@ -24,7 +22,6 @@ export function resetStoreForTests() {
   singletonKey = ""
 }
 
-export function appPaths(env: NodeJS.ProcessEnv = process.env) {
-  const storage = storageMode(env)
-  return { storage, dataDir: dataDirectory(env, storage), publicConfig: readPublicConfig(env) }
+export function appConfig(env: NodeJS.ProcessEnv = process.env) {
+  return readPublicConfig(env)
 }

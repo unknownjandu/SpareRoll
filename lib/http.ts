@@ -1,4 +1,4 @@
-import { StorageError } from "@/lib/store-local"
+import { StorageError } from "@/lib/store-error"
 
 export function json(body: unknown, status = 200) {
   return Response.json(body, {

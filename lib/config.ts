@@ -1,4 +1,5 @@
 import type { CameraMode, FeedMode, PublicConfig, StorageMode } from "@/lib/types"
+import { driveReady } from "@/lib/drive-auth"
 
 const DEFAULT_NAME = "Alex & Jordan"
 const DEFAULT_TAGLINE = "One roll for the whole table. The album opens when the hosts say."
@@ -40,34 +41,14 @@ export function isAlbumOpen(revealAtValue: string | null, now: number, feedMode:
 }
 
 export function storageMode(env: Env): StorageMode {
-  const choice = (env.STORAGE || "auto").trim().toLowerCase()
-  const hasBlob = Boolean(env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID)
-  if (choice === "blob") return hasBlob ? "blob" : "unconfigured"
-  if (hasBlob && choice !== "local") return "blob"
-  if (env.VERCEL) return "ephemeral"
-  return "local"
-}
-
-export function dataDirectory(env: Env, storage: StorageMode): string {
-  if (storage === "ephemeral") {
-    const requested = env.DATA_DIR?.trim()
-    if (requested && requested.startsWith("/tmp/")) return requested
-    return "/tmp/spare-roll"
-  }
-  return env.DATA_DIR?.trim() || ".data"
+  return driveReady(env) ? "drive" : "unconfigured"
 }
 
 function storageNote(storage: StorageMode): string {
-  if (storage === "blob") {
-    return "Photos are kept in a private Vercel Blob store connected to this deployment. The store id and token stay in the host settings and are not shown here."
+  if (storage === "drive") {
+    return "Photos are saved to the Google Drive folder connected in the host settings. The folder link stays in those settings and is not shown here."
   }
-  if (storage === "ephemeral") {
-    return "This deployment has no private Blob store yet, so photos can disappear when the server sleeps. Connect a private Blob store, or run the app on your own machine, before the real event."
-  }
-  if (storage === "unconfigured") {
-    return "Storage is set to Blob, but no store is connected. Add a private Vercel Blob store in the host settings. Nothing is saved until then."
-  }
-  return "Photos are kept in a folder on the machine running this app. They are not sent to Google Drive, and this project does not contain a Drive link."
+  return "Google Drive is not connected yet. Set GOOGLE_DRIVE_FOLDER_ID plus a refresh token or a service account. Until then, photos cannot be saved."
 }
 
 export function readPublicConfig(env: Env, now = Date.now()): PublicConfig {

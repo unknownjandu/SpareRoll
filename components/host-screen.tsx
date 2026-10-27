@@ -76,11 +76,11 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
 
       {!config.hostPasswordRequired ? (
         <p className="rounded-2xl border border-[#c6a15b] bg-[#f8f1df] px-4 py-3 text-sm">
-          No host password is set. That is fine for a test on your own machine. Set HOST_PASSWORD in the private copy
+          No host password is set. That is fine for a test on your own machine. Set HOST_PASSWORD in the host settings
           before anyone else can open this address.
         </p>
       ) : null}
-      {config.storage === "ephemeral" || config.storage === "unconfigured" ? (
+      {config.storage === "unconfigured" ? (
         <p className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm" role="status">
           {config.storageNote}
         </p>
@@ -141,14 +141,14 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
             <Row term="Look" detail={config.filmLook ? "Warm filter on saved photos" : "No filter"} />
           </dl>
           <p className="mt-4 text-sm text-muted-foreground">
-            Names, the reveal time, and the roll size come from the environment. Change them in the private copy, not in
-            this public project.
+            Names, the reveal time, the roll size, and the Drive folder come from the environment. They are not stored in
+            the repository.
           </p>
         </div>
         <ol className="space-y-3 text-sm">
           <li>1. Set the couple&apos;s names, the date, and the reveal time.</li>
           <li>2. Set a host password before you share the address.</li>
-          <li>3. On Vercel, connect a private Blob store so photos last.</li>
+          <li>3. Connect Google Drive (`npm run drive:login`), then put the four GOOGLE keys in the host settings.</li>
           <li>4. Print the QR from the live address, not from a preview address.</li>
           <li>5. Take one test photo, then delete it before the day.</li>
         </ol>
@@ -206,7 +206,7 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
       <section>
         <h2 className="font-serif text-2xl">Moderate</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Hidden photos stay in storage and out of the guest album and the wall. Delete removes the file.
+          Hidden photos stay in Google Drive and out of the guest album and the wall. Delete removes the file from Drive.
         </p>
         {!album ? <p className="mt-6 text-muted-foreground">Loading photos…</p> : null}
         {album && photos.length === 0 ? (
@@ -251,7 +251,7 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
                   size="sm"
                   disabled={busy === `delete-${photo.id}`}
                   onClick={() => {
-                    if (!window.confirm("Delete this photo from the album and from this app's storage?")) return
+                    if (!window.confirm("Delete this photo from the album and from Google Drive?")) return
                     void act(`delete-${photo.id}`, () => request(`/api/photos/${photo.id}`, { method: "DELETE" }))
                   }}
                 >

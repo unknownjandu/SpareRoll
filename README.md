@@ -1,50 +1,68 @@
 # Spare Roll
 
-A disposable camera for one event. Guests scan a QR code, shoot in the browser, and the photos stay with you until you open the album. There is nothing to install and no guest account.
-
-This is the public project. It runs with demo names and no secrets. Clone it into a private repository, change the settings, and host that copy for the real day.
+A disposable camera for one event. Guests scan a QR code, shoot in the browser, and the photos land in **your Google Drive folder**. The album opens when you say. There is nothing to install and no guest account.
 
 Spare Roll is independent. It is not Disposable, Revel, or any other hosted wedding camera.
 
-## Try it with nothing to connect
+## Google Drive
+
+Photos are stored only in Google Drive. There is no disk folder and no Vercel Blob store.
+
+The folder id, client secret, and refresh token stay in `.env.local` or in the host's environment settings. They are not committed, and the site never prints the Drive link.
+
+### One-time setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project (or use one you already have).
+2. Enable **Google Drive API**.
+3. APIs & Services → OAuth consent screen. External is fine. Add your Google account as a test user while the app is in testing.
+4. Credentials → Create credentials → OAuth client ID → **Desktop app**. Copy the client id and secret.
+5. Copy `.env.example` to `.env.local` and paste:
+
+```bash
+GOOGLE_CLIENT_ID=....apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
+```
+
+6. Run `npm run drive:login`, open the printed URL, and sign in as the Google account that should own the wedding folder.
+7. The script creates a Drive folder and prints `GOOGLE_REFRESH_TOKEN` and `GOOGLE_DRIVE_FOLDER_ID`. Put both in `.env.local`. On Vercel, add the same four `GOOGLE_*` keys in the project settings.
+
+The folder looks like this:
+
+```
+Wedding photos/
+  _spare-roll.json          (album index, not a guest photo)
+  Guest 001 - iPhone - Sam/
+    0001_photo0001.jpg
+  Guest 002 - Pixel 8 - Priya/
+```
+
+If you already have a folder, put its id in `GOOGLE_DRIVE_FOLDER_ID` instead of using the one the script created. Share that folder with a service account only if you use a service account instead of a refresh token.
+
+## Run it
 
 ```bash
 npm install
+npm run drive:login    # once, after the Google Cloud step
 npm run dev
 ```
 
-Open the address Next prints. You can walk the whole event without a Google account, a Blob store, or a password:
+Open the address Next prints.
 
-1. Open **Host desk** and add a sample roll. The album, the wall, hide, and download all work on those photos.
+1. Open **Host desk**. If Drive is connected, add a sample roll. Those images go to Drive too; remove them before the day.
 2. Open the camera. On a laptop it uses the webcam. You can also choose a photo from the computer.
-3. The album is open in the demo, so you can see photos right away.
+3. The album is open in the demo names, so you can see photos as they arrive.
 
-Photos from this local run stay in a `.data` folder on your machine. That folder is gitignored. Nothing in the repo points at Google Drive, an Apps Script, or a private folder link.
+To see the locked album, set `REVEAL_AT` to a future time in `.env.local` and restart.
 
-To see the locked album, create `.env.local` (also gitignored):
+Until Drive is connected, the host desk says so and uploads are refused.
 
-```bash
-REVEAL_AT=2099-01-01T00:00:00+00:00
-```
+## Deploy
 
-Restart `npm run dev`. Guests see a countdown and a grid of smudges. The host desk still shows the real photos.
-
-## Make it your event
-
-1. Clone this repository into a **private** repository. Leave the public project on the demo names.
-2. Set the variables in [`.env.example`](.env.example) in your host's settings, or in `.env.local` if you run it yourself. Do not commit them.
-3. Deploy that private copy. Print the QR code from the live address on the host desk, not from a preview address.
-
-There is no Google Drive step. A Drive link or an Apps Script URL ends up in the deployed site if you put it in the project, which is the thing this setup avoids. Photos live in one of two places:
-
-- **Your own machine or a Node server.** `npm run build && npm start`. Files go in `.data`. Back that folder up. No token required.
-- **Vercel.** Import the private repository, create a **private** Blob store, and connect it to the project. Vercel adds `BLOB_STORE_ID` or `BLOB_READ_WRITE_TOKEN` for you. The app never prints those values. The host desk only says that a private store is connected.
-
-If you deploy to Vercel without a Blob store, the site still opens and the host desk tells you photos will not last.
+Import the private GitHub repository into Vercel (or another Node host). Set the same environment variables there. Print the QR from the live address, not from a preview address.
 
 Set `HOST_PASSWORD` before you share the address. Until you do, anyone who can open `/host` can hide photos, delete them, and download the album. The guest page does not ask for that password.
 
-The guest site sends `noindex`. The album URL is unlisted, not a login. Anyone with the QR code can take photos until you close the camera from the host desk, or until their phone hits the roll limit.
+The guest site sends `noindex`. Anyone with the QR code can take photos until you close the camera from the host desk, or until their phone hits the roll limit.
 
 ## What a guest does
 
@@ -52,7 +70,7 @@ The guest site sends `noindex`. The album URL is unlisted, not a login. Anyone w
 2. Shoot. Each phone gets its own roll. The counter shows photos taken against the limit you set. `0` means no limit.
 3. Close the page when they are done. If the network drops, the photo stays on the phone and sends the next time they open the page with a connection.
 
-The in-page camera is a viewfinder. "Use the phone camera" opens the phone's own camera instead. Either way, the browser resizes the photo so it can be sent on venue wifi and through a normal host request limit. A web page cannot use the phone's full HDR camera pipeline.
+The in-page camera is a viewfinder. "Use the phone camera" opens the phone's own camera instead. Either way, the browser resizes the photo so it can be sent on venue wifi.
 
 ## What you do on the day
 
@@ -78,10 +96,11 @@ The in-page camera is a viewfinder. "Use the phone camera" opens the phone's own
 | `ALLOW_LIBRARY` | true | `false` hides "choose a photo" |
 | `FILM_LOOK` | false | Warm filter, which re-encodes the photo |
 | `HOST_PASSWORD` | empty | Locks the host desk and the download |
-| `STORAGE` | auto | `local`, `blob`, or `auto` |
-| `DATA_DIR` | `.data` | Local folder. On Vercel only a `/tmp/...` path is used, and it does not last |
-| `BLOB_STORE_ID` | empty | From a private Vercel Blob store |
-| `BLOB_READ_WRITE_TOKEN` | empty | The other way Vercel connects that store |
+| `GOOGLE_CLIENT_ID` | empty | OAuth Desktop client id |
+| `GOOGLE_CLIENT_SECRET` | empty | OAuth client secret |
+| `GOOGLE_REFRESH_TOKEN` | empty | From `npm run drive:login` |
+| `GOOGLE_DRIVE_FOLDER_ID` | empty | Drive folder that receives the photos |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | empty | Optional instead of the refresh token |
 
 Changing a variable needs a restart locally, and a new deployment on Vercel.
 
@@ -92,8 +111,6 @@ npm test
 npm run lint
 npm run build
 ```
-
-The photo store is behind `PhotoStore` in `lib/store-local.ts`. A private fork can add another place to keep files by implementing that same interface. Keep tokens and folder addresses in the environment, and keep them out of the client.
 
 ## License
 

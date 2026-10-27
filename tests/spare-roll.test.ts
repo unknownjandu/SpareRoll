@@ -3,10 +3,11 @@ import test from "node:test"
 
 import { presentAlbum } from "../lib/album"
 import { isAlbumOpen, PUBLIC_CONFIG_KEYS, readPublicConfig } from "../lib/config"
+import { createMemoryDriveApi } from "../lib/drive-client"
 import { isSafeId } from "../lib/ids"
 import { buildSampleRoll } from "../lib/sample"
 import { saveGuestPhoto } from "../lib/save"
-import { createLocalStore } from "../lib/store-local"
+import { createDriveStore } from "../lib/store-drive"
 import type { PhotoMeta } from "../lib/types"
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
@@ -32,11 +33,12 @@ test("public config is an allowlist and never echoes secrets", () => {
   const env = {
     EVENT_NAME: "Mina & Omar",
     HOST_PASSWORD: "super-secret-password",
-    BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_test_secret",
-    BLOB_STORE_ID: "store_secret_id",
+    GOOGLE_CLIENT_ID: "123.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "gsecret-value",
+    GOOGLE_REFRESH_TOKEN: "1//refresh-token-secret",
     GOOGLE_DRIVE_FOLDER_ID: "1abcSecretFolder",
+    GOOGLE_SERVICE_ACCOUNT_JSON: '{"private_key":"-----BEGIN PRIVATE KEY-----\\nsecret\\n"}',
     SCRIPT_URL: "https://script.google.com/macros/s/SECRET/exec",
-    STORAGE: "local",
     REVEAL_AT: "2099-01-01T00:00:00Z",
     FEED_MODE: "delayed",
   }
@@ -44,15 +46,30 @@ test("public config is an allowlist and never echoes secrets", () => {
   assert.deepEqual(Object.keys(config).sort(), [...PUBLIC_CONFIG_KEYS].sort())
   const serialized = JSON.stringify(config)
   assert.equal(serialized.includes("super-secret-password"), false)
-  assert.equal(serialized.includes("vercel_blob_rw_test_secret"), false)
-  assert.equal(serialized.includes("store_secret_id"), false)
+  assert.equal(serialized.includes("gsecret-value"), false)
+  assert.equal(serialized.includes("refresh-token-secret"), false)
   assert.equal(serialized.includes("1abcSecretFolder"), false)
+  assert.equal(serialized.includes("BEGIN PRIVATE KEY"), false)
   assert.equal(serialized.includes("script.google.com"), false)
   assert.equal(serialized.includes("SECRET"), false)
   assert.equal(config.eventName, "Mina & Omar")
   assert.equal(config.albumOpen, false)
   assert.equal(config.hostPasswordRequired, true)
-  assert.equal(config.storage, "local")
+  assert.equal(config.storage, "drive")
+})
+
+test("Drive stays unconfigured until the folder and a token are set", () => {
+  assert.equal(readPublicConfig({}).storage, "unconfigured")
+  assert.equal(readPublicConfig({ GOOGLE_DRIVE_FOLDER_ID: "1abcSecretFolder" }).storage, "unconfigured")
+  assert.equal(
+    readPublicConfig({
+      GOOGLE_DRIVE_FOLDER_ID: "1abcSecretFolder",
+      GOOGLE_CLIENT_ID: "id",
+      GOOGLE_CLIENT_SECRET: "secret",
+      GOOGLE_REFRESH_TOKEN: "token",
+    }).storage,
+    "drive",
+  )
 })
 
 test("reveal opens only after the chosen time unless the feed is live", () => {
@@ -94,12 +111,16 @@ test("a locked album gives guests smudges, and the host still gets the photos", 
   assert.deepEqual(host.previews, [])
 })
 
-test("local store keeps photos on disk and refuses unsafe ids", async () => {
-  const store = createLocalStore(`/tmp/spare-roll-test-${Date.now()}`)
+test("Drive store keeps photos in guest folders and refuses unsafe ids", async () => {
+  const api = createMemoryDriveApi("root-folder")
+  const store = createDriveStore(api)
   const record = meta()
   await store.put(record, jpeg)
   const loaded = await store.get(record.id)
   assert.equal(loaded?.bytes.equals(jpeg), true)
+  assert.equal(loaded?.meta.driveFileId?.startsWith("file"), true)
+  const folder = await api.findByName("root-folder", "Guest 001 - iPhone - Sam")
+  assert.equal(Boolean(folder), true)
   const hidden = await store.update(record.id, { hidden: true })
   assert.equal(hidden?.hidden, true)
   assert.equal((await store.list())[0]?.hidden, true)
@@ -111,7 +132,7 @@ test("local store keeps photos on disk and refuses unsafe ids", async () => {
 })
 
 test("the roll stops at the limit and a retry does not duplicate", async () => {
-  const store = createLocalStore(`/tmp/spare-roll-limit-${Date.now()}`)
+  const store = createDriveStore(createMemoryDriveApi())
   const config = { shotsPerGuest: 1 }
   const first = await saveGuestPhoto(store, config, {
     id: "photo0001",
