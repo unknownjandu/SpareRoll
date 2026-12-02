@@ -32,9 +32,10 @@ export function presentAlbum(
     count: visible.length,
     cameras: new Set(ordered.map((meta) => meta.guestId)).size,
     photos: showPhotos ? source.map(toPublic) : [],
-    previews: showPhotos ? [] : visible.map((meta) => meta.preview).filter(Boolean).slice(0, 40),
+    previews: [],
     you: guestId ? { taken: ordered.filter((meta) => meta.guestId === guestId).length } : null,
     host: options.host,
     uploadsOpen: options.uploadsOpen,
   }
 }
+

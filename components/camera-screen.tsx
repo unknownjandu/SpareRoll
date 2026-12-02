@@ -74,7 +74,7 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
   }, [guest.id, refreshTaken, sendQueued])
 
   useEffect(() => {
-    if (mode !== "inpage") {
+    if (mode !== "inpage" || !uploadsOpen) {
       streamRef.current?.getTracks().forEach((track) => track.stop())
       streamRef.current = null
       return
@@ -117,17 +117,17 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
       streamRef.current?.getTracks().forEach((track) => track.stop())
       streamRef.current = null
     }
-  }, [facing, mode])
+  }, [facing, mode, uploadsOpen])
 
   const limitReached = config.shotsPerGuest > 0 && (taken ?? 0) >= config.shotsPerGuest
   const counter =
-    config.shotsPerGuest > 0 ? `${taken ?? "–"} / ${config.shotsPerGuest}` : `${taken ?? "–"}`
+    config.shotsPerGuest > 0 ? `${taken ?? "-"} / ${config.shotsPerGuest}` : `${taken ?? "-"}`
 
   async function keep(blob: Blob, preview: string) {
     if (!uploadsOpen) return
     if (config.shotsPerGuest > 0 && takenRef.current >= config.shotsPerGuest) return
     const current = ensureGuest()
-    const named = { ...current, name: name.trim() || current.name }
+    const named = { ...current, name: config.askName ? name.trim() : "" }
     saveGuest(named)
     takenRef.current += 1
     const shot = takenRef.current
@@ -186,7 +186,7 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
     function onKey(event: KeyboardEvent) {
       if (event.code !== "Space" || mode !== "inpage") return
       const target = event.target
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
+      if (event.repeat || (target instanceof Element && target.closest("input, textarea, button, select, a, [contenteditable]"))) return
       event.preventDefault()
       shootRef.current()
     }
@@ -225,7 +225,7 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
             />
             {status !== "live" ? (
               <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[#d9cbb8]">
-                {status === "starting" ? "Opening the camera…" : message || "The camera is not available."}
+                {status === "starting" ? "Opening the camera." : message || "The camera is not available."}
               </div>
             ) : null}
             {flash ? <div className="absolute inset-0 bg-white/80" /> : null}
@@ -317,7 +317,7 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
         />
         <p className="min-h-5 text-center text-sm text-[#d9cbb8]" aria-live="polite">
           {!uploadsOpen
-            ? "The hosts have closed the camera."
+            ? config.storage === "unconfigured" ? "The camera is waiting for photo storage." : "The hosts have closed the camera."
             : limitReached
               ? "That's the roll. This phone has taken its photos."
               : message}
@@ -326,3 +326,4 @@ export function CameraScreen({ config }: { config: RuntimeConfig }) {
     </main>
   )
 }
+

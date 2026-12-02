@@ -1,10 +1,9 @@
 import { cleanText, extensionFor, isSafeId } from "@/lib/ids"
 import { DriveConflictError, type DriveApi } from "@/lib/drive-client"
 import { StorageError } from "@/lib/store-error"
-import type { EventState, PhotoMeta, PhotoStore } from "@/lib/types"
+import type { PhotoMeta, PhotoStore, SaveResult } from "@/lib/types"
 
 const INDEX = "_spare-roll.json"
-const DEFAULT_STATE: EventState = { uploadsOpen: true }
 
 type GuestRecord = { n: number; folderId: string; label: string }
 type IndexFile = {
@@ -15,7 +14,7 @@ type IndexFile = {
 }
 
 function emptyIndex(): IndexFile {
-  return { uploadsOpen: true, nextGuest: 1, guests: {}, photos: [] }
+  return { uploadsOpen: true, nextGuest: 1, guests: Object.create(null), photos: [] }
 }
 
 function chainLock() {
@@ -51,21 +50,24 @@ export function createDriveStore(api: DriveApi): PhotoStore {
     const found = await api.findByName(api.folderId, INDEX)
     if (!found) return { data: emptyIndex() }
     const body = await api.readText(found.id)
-    if (!body) return { data: emptyIndex(), id: found.id, etag: found.etag }
+    if (!body) throw new StorageError("The Drive album index could not be read. Try again.")
     try {
       const parsed = JSON.parse(body.text) as IndexFile
+      if (!Array.isArray(parsed.photos) || !parsed.guests || typeof parsed.guests !== "object" || Array.isArray(parsed.guests)) {
+        throw new Error("Invalid album index.")
+      }
       return {
         data: {
           uploadsOpen: parsed.uploadsOpen !== false,
           nextGuest: Number.isInteger(parsed.nextGuest) && parsed.nextGuest > 0 ? parsed.nextGuest : 1,
-          guests: parsed.guests && typeof parsed.guests === "object" ? parsed.guests : {},
-          photos: Array.isArray(parsed.photos) ? parsed.photos.filter((item) => item && isSafeId(item.id)) : [],
+          guests: Object.assign(Object.create(null), parsed.guests),
+          photos: parsed.photos,
         },
         id: found.id,
         etag: body.etag,
       }
     } catch {
-      return { data: emptyIndex(), id: found.id, etag: body.etag }
+      throw new StorageError("The Drive album index is unreadable. Restore it from Drive version history before saving photos.")
     }
   }
 
@@ -73,15 +75,19 @@ export function createDriveStore(api: DriveApi): PhotoStore {
     await api.writeText(api.folderId, INDEX, JSON.stringify(data), existing)
   }
 
-  async function mutate<T>(change: (data: IndexFile) => Promise<T> | T): Promise<T> {
+  async function mutate<T>(
+    change: (data: IndexFile) => Promise<T> | T,
+    shouldWrite: (result: T) => boolean = () => true,
+  ): Promise<T> {
     let lastError: unknown
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const current = await loadIndex()
       const result = await change(current.data)
+      if (!shouldWrite(result)) return result
       try {
         await saveIndex(
           current.data,
-          current.id && current.etag ? { id: current.id, etag: current.etag } : undefined,
+          current.id ? { id: current.id, etag: current.etag ?? "" } : undefined,
         )
         return result
       } catch (error) {
@@ -112,11 +118,24 @@ export function createDriveStore(api: DriveApi): PhotoStore {
   }
 
   return {
-    async put(meta, bytes) {
+    async put(meta, bytes, shotsPerGuest = 0) {
       if (!isSafeId(meta.id) || !isSafeId(meta.guestId)) throw new Error("Invalid photo id.")
-      await lock(async () => {
-        await mutate(async (data) => {
-          if (data.photos.some((item) => item.id === meta.id)) return
+      return lock(() =>
+        mutate<SaveResult>(async (data) => {
+          const taken = data.photos.filter((item) => item.guestId === meta.guestId).length
+          const existing = data.photos.find((item) => item.id === meta.id)
+          if (existing) {
+            if (existing.guestId !== meta.guestId) {
+              return { ok: false, status: 400, code: "invalid", error: "That photo ID belongs to another roll." }
+            }
+            return { ok: true, meta: existing, duplicate: true, taken }
+          }
+          if (!meta.sample && !data.uploadsOpen) {
+            return { ok: false, status: 403, code: "closed", error: "The hosts have closed the camera." }
+          }
+          if (!meta.sample && shotsPerGuest > 0 && taken >= shotsPerGuest) {
+            return { ok: false, status: 409, code: "limit", error: "This phone has used its roll." }
+          }
           const folder = await guestFolder(data, meta)
           const stored = { ...meta, folderId: folder.folderId }
           const already = await api.findByName(folder.folderId, photoName(stored))
@@ -129,8 +148,9 @@ export function createDriveStore(api: DriveApi): PhotoStore {
             }))
           stored.driveFileId = file.id
           data.photos.unshift(stored)
-        })
-      })
+          return { ok: true, meta: stored, duplicate: false, taken: taken + 1 }
+        }, (result) => result.ok && !result.duplicate),
+      )
     },
     async get(id) {
       if (!isSafeId(id)) return null
@@ -161,7 +181,7 @@ export function createDriveStore(api: DriveApi): PhotoStore {
       await lock(async () => {
         await mutate(async (data) => {
           const meta = data.photos.find((item) => item.id === id)
-          if (meta?.driveFileId) await api.remove(meta.driveFileId).catch(() => undefined)
+          if (meta?.driveFileId) await api.remove(meta.driveFileId)
           data.photos = data.photos.filter((item) => item.id !== id)
         })
       })
@@ -170,8 +190,8 @@ export function createDriveStore(api: DriveApi): PhotoStore {
       try {
         const { data } = await loadIndex()
         return { uploadsOpen: data.uploadsOpen !== false }
-      } catch (error) {
-        throw new StorageError(error instanceof Error ? error.message : "Could not read the Google Drive album.")
+      } catch {
+        throw new StorageError("Could not read the Google Drive album. Check the folder and its access settings.")
       }
     },
     async setState(state) {
@@ -197,7 +217,8 @@ export function createUnavailableStore(): PhotoStore {
     list: async () => [],
     update: async () => null,
     remove: fail,
-    getState: async () => DEFAULT_STATE,
+    getState: async () => ({ uploadsOpen: false }),
     setState: fail,
   }
 }
+

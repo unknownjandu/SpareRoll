@@ -44,4 +44,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-.env*
+
+# Google credential downloads
+client_secret*.json
+*service-account*.json
+credentials.json
+token.json
+

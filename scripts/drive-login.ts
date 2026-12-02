@@ -1,102 +1,79 @@
-import { readFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
 import { createServer } from "node:http"
-
+import type { AddressInfo } from "node:net"
+import { loadEnvConfig } from "@next/env"
 import { OAuth2Client } from "google-auth-library"
 
-try {
-  const text = readFileSync(".env.local", "utf8")
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith("#")) continue
-    const cut = trimmed.indexOf("=")
-    if (cut <= 0) continue
-    const key = trimmed.slice(0, cut)
-    const value = trimmed.slice(cut + 1).replace(/^['"]|['"]$/g, "")
-    if (!process.env[key]) process.env[key] = value
-  }
-} catch {
-  // .env.local is optional if the Google keys are already in the environment.
+import { DRIVE_SCOPE } from "../lib/settings"
+
+loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production")
+
+const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
+const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+if (!clientId || !clientSecret) {
+  console.error("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local. See .env.example.")
+  process.exit(1)
 }
-
-const SCOPE = "https://www.googleapis.com/auth/drive"
-const PORT = 48721
-const REDIRECT = `http://127.0.0.1:${PORT}/oauth2callback`
-
-function required(name: string): string {
-  const value = process.env[name]?.trim()
-  if (!value) {
-    console.error(`Set ${name} in .env.local first. See .env.example.`)
-    process.exit(1)
-  }
-  return value
-}
-
-const client = new OAuth2Client(required("GOOGLE_CLIENT_ID"), required("GOOGLE_CLIENT_SECRET"), REDIRECT)
-const url = client.generateAuthUrl({
-  access_type: "offline",
-  prompt: "consent",
-  scope: [SCOPE],
-})
+const existingFolder = process.env.GOOGLE_DRIVE_FOLDER_ID?.trim()
+const eventName = process.env.EVENT_NAME?.trim() || "Event camera"
+const state = randomBytes(32).toString("hex")
+const client = new OAuth2Client(clientId, clientSecret)
+let redirect: string
+let exchanging = false
 
 const server = createServer(async (request, response) => {
+  response.setHeader("Content-Type", "text/plain; charset=utf-8")
+  response.setHeader("Cache-Control", "no-store")
+  const incoming = new URL(request.url || "/", redirect)
+  if (incoming.pathname !== "/oauth2callback") {
+    response.writeHead(404).end()
+    return
+  }
+  if (incoming.searchParams.get("state") !== state || exchanging) {
+    response.writeHead(400).end("Invalid login session. Use the address printed in your terminal.")
+    return
+  }
+  exchanging = true
   try {
-    const incoming = new URL(request.url || "/", `http://127.0.0.1:${PORT}`)
-    if (incoming.pathname !== "/oauth2callback") {
-      response.writeHead(404)
-      response.end("Not found")
-      return
-    }
-    const error = incoming.searchParams.get("error")
-    if (error) throw new Error(error)
     const code = incoming.searchParams.get("code")
-    if (!code) throw new Error("Google did not send an auth code.")
-    const { tokens } = await client.getToken(code)
-    if (!tokens.refresh_token) {
-      throw new Error("Google did not send a refresh token. Remove this app from your Google account permissions and try again.")
-    }
-    client.setCredentials(tokens)
-    const access = tokens.access_token
-    if (!access) throw new Error("Google did not send an access token.")
-    const created = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${access}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        name: process.env.EVENT_NAME ? `${process.env.EVENT_NAME} photos` : "Wedding photos",
-        mimeType: "application/vnd.google-apps.folder",
-      }),
+    if (!code) throw new Error("Sign-in was cancelled or Google did not send a code.")
+    const { tokens } = await client.getToken({ code, redirect_uri: redirect }).catch(() => {
+      throw new Error("Google could not complete sign-in. Check the Desktop client settings and try again.")
     })
-    const folder = (await created.json()) as { id?: string; error?: { message?: string } }
-    if (!created.ok || !folder.id) {
-      throw new Error(folder.error?.message || "Could not create the Drive folder.")
+    if (!tokens.refresh_token || !tokens.access_token) throw new Error("Google did not issue offline access. Revoke the old grant and run drive:login again.")
+    const headers = { Authorization: `Bearer ${tokens.access_token}`, "Content-Type": "application/json" }
+    const folderType = "application/vnd.google-apps.folder"
+    const files = "https://www.googleapis.com/drive/v3/files"
+    const result = existingFolder
+      ? await fetch(`${files}/${encodeURIComponent(existingFolder)}?fields=id,mimeType,trashed,capabilities(canAddChildren)&supportsAllDrives=true`, { headers })
+      : await fetch(`${files}?fields=id,mimeType`, {
+          method: "POST", headers,
+          body: JSON.stringify({ name: `${eventName} photos`, mimeType: folderType }),
+        })
+    if (!result.ok) throw new Error("Google Drive refused the folder request. Check the Drive API, folder ID and account access.")
+    const folder = await result.json()
+    if (!folder.id || folder.mimeType !== folderType || folder.trashed || (existingFolder && !folder.capabilities?.canAddChildren)) {
+      throw new Error("Choose a writable Google Drive folder.")
     }
-    const body = [
-      "Google Drive is connected.",
-      "",
-      "Put these in .env.local and in the Vercel project settings. Do not commit them.",
-      "",
-      `GOOGLE_REFRESH_TOKEN=${tokens.refresh_token}`,
-      `GOOGLE_DRIVE_FOLDER_ID=${folder.id}`,
-      "",
-      "You can close this tab.",
-    ].join("\n")
-    response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
-    response.end(body)
-    console.log(body)
-    server.close()
+    console.log(`Copy these settings to .env.local and keep them private:\nGOOGLE_REFRESH_TOKEN=${tokens.refresh_token}\nGOOGLE_DRIVE_FOLDER_ID=${folder.id}`)
+    response.end("Google Drive setup finished. Return to the terminal for your settings.")
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
-    response.end(message)
-    console.error(message)
-    server.close()
+    console.error(error instanceof Error ? error.message : "Google Drive setup failed.")
+    response.writeHead(400).end("Google Drive setup failed. See the terminal.")
     process.exitCode = 1
+  } finally {
+    server.close()
   }
 })
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log("Open this address, signed in as the Google account that should own the wedding folder:")
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address() as AddressInfo
+  redirect = `http://127.0.0.1:${port}/oauth2callback`
+  const url = client.generateAuthUrl({
+    redirect_uri: redirect, access_type: "offline", prompt: "consent", state,
+    scope: [existingFolder ? DRIVE_SCOPE : `${DRIVE_SCOPE}.file`],
+  })
+  console.log("Open this address on this computer and sign in to the Google account for the event:")
   console.log(url)
 })
+

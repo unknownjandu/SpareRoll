@@ -1,5 +1,5 @@
-import { driveApiFromEnv, driveReady } from "@/lib/drive-auth"
-import { readPublicConfig } from "@/lib/config"
+import { driveApiFromEnv } from "@/lib/drive-auth"
+import { driveSettings } from "@/lib/settings"
 import { createDriveStore, createUnavailableStore } from "@/lib/store-drive"
 import type { PhotoStore } from "@/lib/types"
 
@@ -7,11 +7,11 @@ let singleton: PhotoStore | null = null
 let singletonKey = ""
 
 export function getStore(env: NodeJS.ProcessEnv = process.env): PhotoStore {
-  const ready = driveReady(env)
-  const key = ready ? `drive:${env.GOOGLE_DRIVE_FOLDER_ID || ""}` : "unconfigured"
+  const { folderId, issues } = driveSettings(env)
+  const key = issues.length ? "unconfigured" : folderId
   if (!singleton || singletonKey !== key) {
     singletonKey = key
-    const api = ready ? driveApiFromEnv(env) : null
+    const api = driveApiFromEnv(env)
     singleton = api ? createDriveStore(api) : createUnavailableStore()
   }
   return singleton
@@ -22,6 +22,3 @@ export function resetStoreForTests() {
   singletonKey = ""
 }
 
-export function appConfig(env: NodeJS.ProcessEnv = process.env) {
-  return readPublicConfig(env)
-}

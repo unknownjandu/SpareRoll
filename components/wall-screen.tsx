@@ -15,10 +15,13 @@ export function WallScreen({ config }: { config: RuntimeConfig }) {
   const reduceMotion = useReducedMotion()
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/photos", { cache: "no-store" })
-    if (!response.ok) return
-    const next = (await response.json()) as AlbumView
-    setAlbum(next)
+    try {
+      const response = await fetch("/api/photos", { cache: "no-store" })
+      if (!response.ok) return
+      setAlbum((await response.json()) as AlbumView)
+    } catch {
+      // The next poll retries when the connection returns.
+    }
   }, [])
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export function WallScreen({ config }: { config: RuntimeConfig }) {
             />
             <span className="mt-4 text-sm text-[#d9cbb8]">
               {photo.guestName || photo.device || "Guest"}
-              {album && !album.open ? " · Guests cannot see the album yet" : ""}
+              {album && !album.open ? " � Guests cannot see the album yet" : ""}
             </span>
           </button>
         ) : null}
@@ -90,3 +93,4 @@ export function WallScreen({ config }: { config: RuntimeConfig }) {
     </main>
   )
 }
+

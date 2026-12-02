@@ -92,15 +92,13 @@ export async function flushQueue(): Promise<FlushResult> {
         }
       }
       const body = (await response.json().catch(() => ({}))) as { error?: string; taken?: number; code?: string }
-      if (response.status === 409 || body.code === "limit") {
-        const rest = await items()
-        for (const item of rest) await remove(item.id)
+      if (body.code === "limit") {
         return {
-          pending: 0,
+          pending: await queueCount(),
           taken: body.taken ?? taken,
           limit: true,
           closed: false,
-          error: body.error || "This phone has used its roll.",
+          error: "The roll is full. Unsent photos are still on this phone.",
         }
       }
       if (response.status === 403 || body.code === "closed") {
@@ -144,3 +142,4 @@ export async function flushQueue(): Promise<FlushResult> {
   }
   return { pending: 0, taken, limit: false, closed: false, error: "" }
 }
+

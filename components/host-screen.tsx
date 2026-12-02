@@ -69,17 +69,11 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
         <p className="text-sm tracking-[0.18em] text-muted-foreground uppercase">Host desk</p>
         <h1 className="mt-2 font-serif text-4xl text-balance sm:text-5xl">{config.eventName}</h1>
         <p className="mt-3 max-w-2xl text-muted-foreground">
-          {config.dateText}
-          {config.place ? ` · ${config.place}` : ""}. Print the guest code from this live address, then put it on the tables.
+          {[config.dateText, config.place].filter(Boolean).join(" � ")}{" "}
+          Print the guest code from this live address, then put it on the tables.
         </p>
       </header>
 
-      {!config.hostPasswordRequired ? (
-        <p className="rounded-2xl border border-[#c6a15b] bg-[#f8f1df] px-4 py-3 text-sm">
-          No host password is set. That is fine for a test on your own machine. Set HOST_PASSWORD in the host settings
-          before anyone else can open this address.
-        </p>
-      ) : null}
       {config.storage === "unconfigured" ? (
         <p className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm" role="status">
           {config.storageNote}
@@ -98,7 +92,7 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
         </div>
         <div>
           <h2 className="font-serif text-3xl">Guest code</h2>
-          <p className="mt-2 break-all text-sm text-muted-foreground">{origin || "Finding this address…"}</p>
+          <p className="mt-2 break-all text-sm text-muted-foreground">{origin || "Finding this address."}</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button
               type="button"
@@ -125,8 +119,8 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Photos guests can see" value={album ? String(album.count) : "–"} />
-        <Stat label="Cameras" value={album ? String(album.cameras) : "–"} />
+        <Stat label="Photos guests can see" value={album ? String(album.count) : "-"} />
+        <Stat label="Cameras" value={album ? String(album.cameras) : "-"} />
         <Stat label="Roll" value={rollLabel(config.shotsPerGuest)} />
       </section>
 
@@ -134,6 +128,9 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
         <div>
           <h2 className="font-serif text-2xl">This deployment</h2>
           <dl className="mt-4 space-y-3 text-sm">
+            <Row term="Welcome layout" detail={config.welcomeLayout} />
+            <Row term="Album layout" detail={config.albumLayout} />
+            <Row term="Print layout" detail={config.printLayout} />
             <Row term="Album" detail={config.albumOpen ? "Open" : `Opens ${config.revealAt ? formatReveal(config.revealAt) : "later"}`} />
             <Row term="Feed" detail={config.feedMode === "immediate" ? "Photos show as they arrive" : "Hidden until the reveal"} />
             <Row term="Names" detail={config.askName ? "Guests can add a name" : "Names are off"} />
@@ -148,7 +145,7 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
         <ol className="space-y-3 text-sm">
           <li>1. Set the couple&apos;s names, the date, and the reveal time.</li>
           <li>2. Set a host password before you share the address.</li>
-          <li>3. Connect Google Drive (`npm run drive:login`), then put the four GOOGLE keys in the host settings.</li>
+          <li>3. Configure your Drive folder and credentials using .env.example.</li>
           <li>4. Print the QR from the live address, not from a preview address.</li>
           <li>5. Take one test photo, then delete it before the day.</li>
         </ol>
@@ -208,7 +205,7 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Hidden photos stay in Google Drive and out of the guest album and the wall. Delete removes the file from Drive.
         </p>
-        {!album ? <p className="mt-6 text-muted-foreground">Loading photos…</p> : null}
+        {!album ? <p className="mt-6 text-muted-foreground">Loading photos.</p> : null}
         {album && photos.length === 0 ? (
           <p className="mt-6 rounded-3xl border border-dashed border-border px-6 py-12 text-center text-muted-foreground">
             No photos yet. Add a sample roll to try hiding, the wall, and the download.
@@ -224,8 +221,8 @@ export function HostScreen({ config }: { config: RuntimeConfig }) {
               />
               <p className="mt-2 px-1 text-sm">
                 {photo.guestName || photo.device || "Guest"}
-                {photo.sample ? " · Sample" : ""}
-                {photo.hidden ? " · Hidden" : ""}
+                {photo.sample ? " � Sample" : ""}
+                {photo.hidden ? " � Hidden" : ""}
               </p>
               <div className="mt-2 flex gap-2">
                 <Button
@@ -283,3 +280,4 @@ function Row({ term, detail }: { term: string; detail: string }) {
     </div>
   )
 }
+

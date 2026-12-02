@@ -37,7 +37,7 @@ export type DriveApi = {
 
 const API = "https://www.googleapis.com/drive/v3"
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3"
-const FIELDS = "id,name,mimeType,etag"
+const FIELDS = "id,name,mimeType"
 
 function escapeQuery(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")
@@ -50,11 +50,10 @@ async function driveJson(token: string, url: string, init: RequestInit = {}) {
   if (response.status === 412) throw new DriveConflictError()
   if (response.status === 404) return null
   if (!response.ok) {
-    const body = await response.text().catch(() => "")
     if (response.status === 401 || response.status === 403) {
       throw new Error("Google Drive refused access. Check the connected Google account and that the Drive API is enabled.")
     }
-    throw new Error(`Google Drive returned ${response.status}${body ? `: ${body.slice(0, 180)}` : ""}`)
+    throw new Error(`Google Drive returned HTTP ${response.status}.`)
   }
   if (response.status === 204) return { status: 204, json: null, etag: response.headers.get("etag") }
   return { status: response.status, json: await response.json(), etag: response.headers.get("etag") }
@@ -130,15 +129,12 @@ export function createHttpDriveApi(folderId: string, token: () => Promise<string
     },
     async readText(fileId) {
       const access = await token()
-      const meta = await driveJson(
-        access,
-        `${API}/files/${encodeURIComponent(fileId)}?fields=${FIELDS}&supportsAllDrives=true`,
-      )
-      if (!meta?.json) return null
-      const file = meta.json as DriveFile
-      const bytes = await this.download(fileId)
-      if (!bytes) return null
-      return { text: bytes.toString("utf8"), etag: file.etag || meta.etag || "" }
+      const response = await fetch(`${API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+        headers: { Authorization: `Bearer ${access}` },
+      })
+      if (response.status === 404) return null
+      if (!response.ok) throw new Error("Google Drive could not read the album index.")
+      return { text: await response.text(), etag: response.headers.get("etag") || "" }
     },
     async writeText(parentId, name, text, existing) {
       const access = await token()
@@ -159,7 +155,7 @@ export function createHttpDriveApi(folderId: string, token: () => Promise<string
         if (response.status === 412) throw new DriveConflictError()
         if (!response.ok) throw new Error("Google Drive did not save the album index.")
         const file = (await response.json()) as DriveFile
-        return { id: file.id, etag: file.etag || "" }
+        return { id: file.id, etag: response.headers.get("etag") || "" }
       }
       const created = await this.upload(parentId, name, "application/json", bytes, { role: "index" })
       return { id: created.id, etag: created.etag || "" }
@@ -256,3 +252,4 @@ export function createMemoryDriveApi(folderId = "root-folder"): DriveApi {
     },
   }
 }
+

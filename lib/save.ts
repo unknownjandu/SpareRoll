@@ -1,5 +1,5 @@
 import { cleanPreview, cleanText, isSafeId, sniffImage } from "@/lib/ids"
-import type { PhotoMeta, PhotoStore, PublicConfig } from "@/lib/types"
+import type { PhotoMeta, PhotoStore, PublicConfig, SaveResult } from "@/lib/types"
 
 const MAX_BYTES = 3_500_000
 
@@ -14,10 +14,6 @@ export type SaveInput = {
   sample?: boolean
   now?: number
 }
-
-export type SaveResult =
-  | { ok: true; meta: PhotoMeta; duplicate: boolean; taken: number }
-  | { ok: false; status: number; error: string; code: string }
 
 export async function saveGuestPhoto(
   store: PhotoStore,
@@ -44,20 +40,6 @@ export async function saveGuestPhoto(
       error: "That photo is too large to send. Try again a little closer to the subject.",
     }
   }
-  const existing = (await store.list()).find((meta) => meta.id === input.id)
-  if (existing) {
-    const taken = (await store.list()).filter((meta) => meta.guestId === input.guestId).length
-    return { ok: true, meta: existing, duplicate: true, taken }
-  }
-  const takenBefore = (await store.list()).filter((meta) => meta.guestId === input.guestId).length
-  if (!input.sample && config.shotsPerGuest > 0 && takenBefore >= config.shotsPerGuest) {
-    return {
-      ok: false,
-      status: 409,
-      code: "limit",
-      error: "This phone has used its roll.",
-    }
-  }
   const meta: PhotoMeta = {
     id: input.id,
     createdAt: input.now ?? Date.now(),
@@ -71,6 +53,6 @@ export async function saveGuestPhoto(
     preview: cleanPreview(input.preview),
     sample: Boolean(input.sample),
   }
-  await store.put(meta, input.bytes)
-  return { ok: true, meta, duplicate: false, taken: takenBefore + 1 }
+  return store.put(meta, input.bytes, config.shotsPerGuest)
 }
+

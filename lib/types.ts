@@ -1,3 +1,5 @@
+import type { AlbumLayout, PrintLayout, WelcomeLayout } from "@/lib/layouts"
+
 export type CameraMode = "inpage" | "native"
 export type FeedMode = "delayed" | "immediate"
 export type StorageMode = "drive" | "unconfigured"
@@ -24,6 +26,9 @@ export type EventState = {
 }
 
 export type PublicConfig = {
+  welcomeLayout: WelcomeLayout
+  albumLayout: AlbumLayout
+  printLayout: PrintLayout
   eventName: string
   tagline: string
   dateText: string
@@ -66,8 +71,12 @@ export type AlbumView = {
   uploadsOpen: boolean
 }
 
+export type SaveResult =
+  | { ok: true; meta: PhotoMeta; duplicate: boolean; taken: number }
+  | { ok: false; status: number; error: string; code: string }
+
 export type PhotoStore = {
-  put(meta: PhotoMeta, bytes: Buffer): Promise<void>
+  put(meta: PhotoMeta, bytes: Buffer, shotsPerGuest?: number): Promise<SaveResult>
   get(id: string): Promise<{ meta: PhotoMeta; bytes: Buffer } | null>
   list(): Promise<PhotoMeta[]>
   update(id: string, patch: { hidden: boolean }): Promise<PhotoMeta | null>
@@ -75,3 +84,4 @@ export type PhotoStore = {
   getState(): Promise<EventState>
   setState(state: EventState): Promise<void>
 }
+

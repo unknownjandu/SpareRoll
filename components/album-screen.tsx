@@ -1,15 +1,17 @@
 "use client"
 
 import Link from "next/link"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { cn } from "cn"
 
 import { TopBar } from "@/components/top-bar"
 import { buttonVariants } from "@/components/ui/button"
 import { formatRemaining, formatReveal, formatShotTime } from "@/lib/format"
-import type { AlbumView, RuntimeConfig } from "@/lib/types"
+import { albumLayouts } from "@/lib/layouts"
+import type { AlbumView, PublicPhoto, RuntimeConfig } from "@/lib/types"
 
 export function AlbumScreen({ config }: { config: RuntimeConfig }) {
+  const [layout, setLayout] = useState(config.albumLayout)
   const [album, setAlbum] = useState<AlbumView | null>(null)
   const [error, setError] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
@@ -40,15 +42,7 @@ export function AlbumScreen({ config }: { config: RuntimeConfig }) {
     }
   }, [load])
 
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelected(null)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
-
-  const open = album?.open ?? config.albumOpen
+  const open = album ? album.open || album.host : config.albumOpen
   const photos = album?.photos ?? []
   const selectedPhoto = photos.find((photo) => photo.id === selected) ?? null
   const reveal = album?.revealAt ?? config.revealAt
@@ -75,7 +69,7 @@ export function AlbumScreen({ config }: { config: RuntimeConfig }) {
             </button>
           </p>
         ) : null}
-        {!album && !error ? <p className="mt-10 text-muted-foreground">Opening the album…</p> : null}
+        {!album && !error ? <p className="mt-10 text-muted-foreground">Opening the album.</p> : null}
         {album && !open ? (
           <section className="mt-10">
             <p className="font-serif text-5xl tabular-nums">{formatRemaining(remaining)}</p>
@@ -83,22 +77,9 @@ export function AlbumScreen({ config }: { config: RuntimeConfig }) {
               {reveal ? `The photos open ${formatReveal(reveal)}.` : "The photos are still with the hosts."}{" "}
               {album.count === 0 ? "Nothing is in the album yet." : `${album.count} photos are waiting.`}
             </p>
-            {album.previews.length > 0 ? (
-              <>
-                <ul className="mt-8 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {album.previews.map((preview, index) => (
-                    <li key={index} className="overflow-hidden rounded-md bg-secondary">
-                      <img src={preview} alt="" className="aspect-square w-full scale-125 object-cover blur-xl" />
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-3 text-sm text-muted-foreground">
-                  These are tiny smudges, not the photos. The pictures stay hidden until the album opens.
-                </p>
-              </>
-            ) : null}
           </section>
         ) : null}
+        {album?.host && !album.open && <p className="mt-4 text-muted-foreground">Host preview. Guests see the countdown until the reveal.</p>}
         {album && open && photos.length === 0 ? (
           <section className="mt-10 rounded-3xl border border-dashed border-border px-6 py-16 text-center">
             <h2 className="font-serif text-3xl">The roll is still in someone&apos;s pocket.</h2>
@@ -109,46 +90,68 @@ export function AlbumScreen({ config }: { config: RuntimeConfig }) {
           </section>
         ) : null}
         {album && open && photos.length > 0 ? (
-          <ul className="mt-10 columns-2 gap-3 md:columns-3">
+          <section className="mt-8">
+            <label className="mb-4 flex items-center gap-3 text-sm">
+              Album layout
+              <select className="rounded-md border bg-card px-3 py-2 capitalize" value={layout} onChange={(event) => {
+                const choice = albumLayouts.find((item) => item === event.target.value)
+                if (choice) setLayout(choice)
+              }}>
+                {albumLayouts.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+              </select>
+            </label>
+            <ul data-album-layout={layout} className={cn({
+              "columns-2 gap-3 md:columns-3": layout === "masonry",
+              "grid grid-cols-2 items-start gap-3 md:grid-cols-4": layout === "grid",
+              "mx-auto grid max-w-xl grid-cols-1 gap-8": layout === "feed",
+            })}>
             {photos.map((photo) => (
-              <li key={photo.id} className="mb-3 break-inside-avoid">
+              <li key={photo.id} className={layout === "masonry" ? "mb-3 break-inside-avoid" : "min-w-0"}>
                 <button type="button" className="block w-full text-left" onClick={() => setSelected(photo.id)}>
                   <img
                     src={`/api/photos/${photo.id}`}
                     alt={photo.guestName ? `Photo by ${photo.guestName}` : "Guest photo"}
-                    className="w-full rounded-xl"
+                    loading="lazy"
+                    className={cn("w-full rounded-xl", layout === "grid" && "aspect-square object-cover")}
                   />
                   <span className="mt-1 block text-xs text-muted-foreground">
                     {photo.guestName || photo.device || "Guest"}
-                    {photo.hidden ? " · Hidden" : ""}
-                    {photo.sample ? " · Sample" : ""}
+                    {photo.hidden ? " � Hidden" : ""}
+                    {photo.sample ? " � Sample" : ""}
                   </span>
                 </button>
               </li>
             ))}
-          </ul>
+            </ul>
+          </section>
         ) : null}
       </main>
-      {selectedPhoto ? (
-        <div
-          className="fixed inset-0 z-20 flex items-center justify-center bg-[#14110e]/90 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo"
-        >
-          <button type="button" className="absolute inset-0" aria-label="Close photo" onClick={() => setSelected(null)} />
-          <figure className="relative z-10 max-h-full max-w-3xl">
-            <img
-              src={`/api/photos/${selectedPhoto.id}`}
-              alt={selectedPhoto.guestName ? `Photo by ${selectedPhoto.guestName}` : "Guest photo"}
-              className="max-h-[80dvh] w-auto max-w-full rounded-md"
-            />
-            <figcaption className="mt-3 text-center text-sm text-[#f3ecdf]">
-              {selectedPhoto.guestName || selectedPhoto.device || "Guest"} · {formatShotTime(selectedPhoto.createdAt)}
-            </figcaption>
-          </figure>
-        </div>
-      ) : null}
+      {selectedPhoto && <PhotoDialog photo={selectedPhoto} onClose={() => setSelected(null)} />}
     </>
   )
 }
+
+function PhotoDialog({ photo, onClose }: { photo: PublicPhoto; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+
+  return (
+    <dialog ref={dialog} aria-label="Photo" onCancel={onClose}
+      onClick={(event) => { if (event.target === dialog.current) onClose() }}
+      className="fixed inset-0 m-auto max-w-[95vw] rounded-xl bg-[#14110e] p-3 text-[#f3ecdf] backdrop:bg-black/85">
+      <button type="button" className="ml-auto block rounded-md px-3 py-2" onClick={onClose}>Close photo</button>
+      <figure>
+        <img src={`/api/photos/${photo.id}`} alt={photo.guestName ? `Photo by ${photo.guestName}` : "Guest photo"}
+          className="mx-auto max-h-[72dvh] w-auto max-w-full object-contain" />
+        <figcaption className="mt-3 text-center text-sm">
+          {photo.guestName || photo.device || "Guest"} � {formatShotTime(photo.createdAt)}
+        </figcaption>
+      </figure>
+    </dialog>
+  )
+}
+

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
 import { cookies } from "next/headers"
+import { hostPassword } from "@/lib/settings"
 
 const COOKIE = "spare_roll_host"
 
@@ -15,13 +16,14 @@ export function passwordMatches(provided: string, expected: string): boolean {
 }
 
 export async function isHost(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  const password = env.HOST_PASSWORD ?? ""
-  if (!password) return true
+  const password = hostPassword(env)
+  if (!password) return false
   const jar = await cookies()
   const got = jar.get(COOKIE)?.value ?? ""
   const expected = hostToken(password)
-  if (got.length !== expected.length) return false
-  return timingSafeEqual(Buffer.from(got), Buffer.from(expected))
+  const token = Buffer.from(got)
+  const target = Buffer.from(expected)
+  return token.length === target.length && timingSafeEqual(token, target)
 }
 
 export async function setHostCookie(password: string, secure: boolean) {
@@ -45,3 +47,4 @@ export function requestIsSecure(request: Request): boolean {
   if (forwarded) return forwarded.split(",")[0]?.trim() === "https"
   return new URL(request.url).protocol === "https:"
 }
+

@@ -15,6 +15,7 @@ export async function loadRuntime(): Promise<RuntimeConfig> {
     const state = await getStore().getState()
     return { ...config, uploadsOpen: state.uploadsOpen }
   } catch {
-    return { ...config, uploadsOpen: true }
+    return { ...config, uploadsOpen: false }
   }
 }
+

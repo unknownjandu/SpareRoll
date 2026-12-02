@@ -21,7 +21,7 @@ export function WelcomeScreen({ config }: { config: RuntimeConfig }) {
 
   function openCamera() {
     if (!guest.id) return
-    saveGuest({ ...guest, name: name.trim() })
+    saveGuest({ ...guest, name: config.askName ? name.trim() : "" })
     router.push("/camera")
   }
 
@@ -40,31 +40,46 @@ export function WelcomeScreen({ config }: { config: RuntimeConfig }) {
     {
       title: "Done",
       body:
-        config.feedMode === "immediate"
+        config.albumOpen
           ? "Photos appear in the album as they arrive. Close the page when you are finished."
           : "Close the page when you are finished. The album stays with the hosts until they open it.",
     },
   ]
 
+  const layout = config.welcomeLayout
+  const guide = (
+    <ol className="space-y-4">
+      {steps.map((step) => (
+        <li key={step.title}>
+          <span className="font-medium">{step.title}. </span>
+          <span className="text-muted-foreground">{step.body}</span>
+        </li>
+      ))}
+    </ol>
+  )
+
   return (
     <>
       <TopBar name="Spare Roll" />
-      <main className="mx-auto grid w-full max-w-5xl flex-1 gap-12 px-5 pb-16 md:grid-cols-[1.15fr_0.85fr] md:items-center">
+      <main data-welcome-layout={layout} className={cn("mx-auto w-full flex-1 px-5 pb-16", {
+        "grid max-w-5xl gap-12 md:grid-cols-[1.15fr_0.85fr] md:items-center": layout === "split",
+        "max-w-2xl space-y-10 pt-8 text-center sm:pt-16": layout === "invitation",
+        "max-w-lg space-y-6 pt-4": layout === "compact",
+      })}>
         <section>
           <p className="text-sm tracking-[0.18em] text-muted-foreground uppercase">A disposable camera for the table</p>
-          <h1 className="mt-3 font-serif text-5xl leading-tight text-balance sm:text-6xl">{config.eventName}</h1>
-          <p className="mt-4 text-lg text-muted-foreground">
-            {config.dateText}
-            {config.place ? ` · ${config.place}` : ""}
-          </p>
-          <p className="mt-4 max-w-xl text-lg leading-relaxed">{config.tagline}</p>
-          {guest.name ? (
+          <h1 className={cn("mt-3 font-serif leading-tight text-balance break-words", layout === "compact" ? "text-4xl" : "text-5xl sm:text-6xl")}>{config.eventName}</h1>
+          {(config.dateText || config.place) && (
+            <p className="mt-4 text-lg text-muted-foreground">{[config.dateText, config.place].filter(Boolean).join(" � ")}</p>
+          )}
+          {config.tagline && <p className={cn("mt-4 max-w-xl text-lg leading-relaxed", layout === "invitation" && "mx-auto")}>{config.tagline}</p>}
+          {guest.name && config.askName ? (
             <p className="mt-6 rounded-2xl bg-secondary px-4 py-3 text-sm">
               Welcome back{guest.name ? `, ${guest.name}` : ""}. Your roll is still on this phone.
             </p>
           ) : null}
           {config.askName ? (
-            <div className="mt-6 max-w-sm space-y-2">
+            <div className={cn("mt-6 max-w-sm space-y-2", layout === "invitation" && "mx-auto")}>
               <Label htmlFor="guest-name">Your name, if you want it on the photos</Label>
               <Input
                 id="guest-name"
@@ -76,7 +91,7 @@ export function WelcomeScreen({ config }: { config: RuntimeConfig }) {
               />
             </div>
           ) : null}
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <div className={cn("mt-8 flex flex-col gap-3 sm:flex-row", layout === "invitation" && "justify-center")}>
             <Button type="button" onClick={openCamera} disabled={!guest.id || !config.uploadsOpen} className="h-12 rounded-full px-6 text-base">
               Open the camera
             </Button>
@@ -85,33 +100,19 @@ export function WelcomeScreen({ config }: { config: RuntimeConfig }) {
             </Link>
           </div>
           {!config.uploadsOpen ? (
-            <p className="mt-4 text-sm text-muted-foreground">The hosts have closed the camera. The album is still here.</p>
+            <p className="mt-4 text-sm text-muted-foreground">{config.storage === "unconfigured" ? "The camera is waiting for photo storage to be connected." : "The camera is currently closed."}</p>
           ) : null}
         </section>
-        <section className="space-y-4">
-          <div className="overflow-hidden rounded-2xl bg-[#1c1712] px-3 py-3 text-[#f3ecdf]">
-            <div className="sprocket-row" />
-            <ol className="grid grid-cols-3 gap-2 px-1 py-3">
-              {steps.map((step) => (
-                <li key={step.title} className="min-h-28 rounded-md bg-[#2a241e] p-3">
-                  <p className="font-serif text-lg">{step.title}</p>
-                </li>
-              ))}
-            </ol>
-            <div className="sprocket-row" />
-          </div>
-          <ol className="space-y-4">
-            {steps.map((step, index) => (
-              <li key={step.title} className="grid grid-cols-[auto_1fr] gap-3">
-                <span className="font-serif text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
-                <p>
-                  <span className="font-medium">{step.title}. </span>
-                  <span className="text-muted-foreground">{step.body}</span>
-                </p>
-              </li>
-            ))}
-          </ol>
-        </section>
+        {layout === "compact" ? (
+          <details className="border-t pt-4">
+            <summary className="cursor-pointer font-medium">How the camera works</summary>
+            <div className="mt-4">{guide}</div>
+          </details>
+        ) : (
+          <section aria-label="How the camera works" className={cn("border-t py-6", layout === "split" && "md:border-t-0 md:border-l md:pl-8")}>
+            {guide}
+          </section>
+        )}
       </main>
       <footer className="mx-auto w-full max-w-5xl px-5 pb-8 text-sm text-muted-foreground">
         <Link href="/host" className="hover:underline">
@@ -121,3 +122,4 @@ export function WelcomeScreen({ config }: { config: RuntimeConfig }) {
     </>
   )
 }
+
