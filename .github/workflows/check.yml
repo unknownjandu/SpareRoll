@@ -15,8 +15,11 @@ jobs:
           cache: npm
       - name: Verify lockfile and install dependencies
         run: |
+          pwd
+          ls -la package.json package-lock.json
+          npm config get package-lock
           test -f package-lock.json || { echo "::error::package-lock.json is missing from the checkout"; exit 1; }
-          npm ci --package-lock=true
+          npm ci --prefix "$GITHUB_WORKSPACE" --package-lock=true
       - run: npm test
       - run: npm run lint
       - run: npm run build
