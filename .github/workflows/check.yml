@@ -13,8 +13,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Verify lockfile and install dependencies
+        run: |
+          test -f package-lock.json || { echo "::error::package-lock.json is missing from the checkout"; exit 1; }
+          npm ci --package-lock=true
       - run: npm test
       - run: npm run lint
       - run: npm run build
-
